@@ -50,6 +50,19 @@ jobs:
       - name: Build frontend Docker image
         run: docker build -t cloudlaunch-frontend:ci ./app/frontend
 
+      - name: Smoke test the full stack
+        working-directory: ./app
+        run: |
+          docker compose up -d --build --wait --wait-timeout 120
+          curl -fsS http://127.0.0.1:5173/ | grep -q '<div id="root">'
+          curl -fsS http://127.0.0.1:5173/health
+          curl -fsS http://127.0.0.1:5173/api/services
+
+      - name: Show container logs on failure
+        if: failure()
+        working-directory: ./app
+        run: docker compose logs
+
   terraform-validate:
     name: Validate Terraform Infrastructure
     runs-on: ubuntu-latest
@@ -86,10 +99,9 @@ jobs:
 
       - name: Validate Bash script syntax
         run: |
-          bash -n scripts/promote-container.sh
-          bash -n scripts/rollback-container.sh
-          bash -n scripts/deploy.sh
-          bash -n tests/*.sh
+          for script in scripts/*.sh scripts/lib/*.sh tests/*.sh; do
+            bash -n "$script"
+          done
 
       - name: Run deployment safety tests
         run: |
@@ -106,7 +118,21 @@ jobs:
           env -u PROMOTION_ENABLED -u ROLLBACK_ENABLED \
             bash tests/test-promotion-failure.sh
 
+      - name: Run Compose deployment and rollback tests
+        run: bash tests/test-compose-release.sh
 
+  # Runs only after AWS is ready: set the repository variable AWS_DEPLOY_ENABLED=true.
+  push-images:
+    name: Push Images to Amazon ECR
+    needs: [test-and-build, terraform-validate, deployment-safety-tests]
+    if: >-
+      github.event_name == 'push' && github.ref == 'refs/heads/main' &&
+      vars.AWS_DEPLOY_ENABLED == 'true'
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout source code
+        uses: actions/checkout@v4
 
       - name: Configure AWS Credentials
         uses: aws-actions/configure-aws-credentials@v6
@@ -118,3 +144,46 @@ jobs:
       - name: Login to Amazon ECR
         id: login-ecr
         uses: aws-actions/amazon-ecr-login@v2
+
+      - name: Build and push images tagged with the commit SHA
+        env:
+          REGISTRY: ${{ steps.login-ecr.outputs.registry }}
+          TAG: ${{ github.sha }}
+        run: |
+          push_image() {
+            local repo=$1
+            shift
+            # ECR tags are immutable, so a re-run must not push the same tag again.
+            if aws ecr describe-images --repository-name "$repo" \
+                 --image-ids "imageTag=$TAG" >/dev/null 2>&1; then
+              echo "$repo:$TAG already exists; skipping."
+              return
+            fi
+            docker build -t "$REGISTRY/$repo:$TAG" "$@"
+            docker push "$REGISTRY/$repo:$TAG"
+          }
+          push_image cloudlaunch-backend -f app/backend/Dockerfile app
+          push_image cloudlaunch-frontend app/frontend
+
+  # Runs only when the repository variable JENKINS_URL is set.
+  trigger-jenkins:
+    name: Trigger Jenkins Deployment
+    needs: push-images
+    if: vars.JENKINS_URL != ''
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Start the Jenkins job for this commit
+        env:
+          JENKINS_URL: ${{ vars.JENKINS_URL }}
+          JENKINS_JOB: ${{ vars.JENKINS_JOB || 'CloudLaunch-Pipeline' }}
+          JENKINS_USER: ${{ secrets.JENKINS_USER }}
+          JENKINS_API_TOKEN: ${{ secrets.JENKINS_API_TOKEN }}
+          TAG: ${{ github.sha }}
+        run: |
+          curl -fsS --retry 3 -X POST \
+            --user "$JENKINS_USER:$JENKINS_API_TOKEN" \
+            --data-urlencode "IMAGE_TAG=$TAG" \
+            --data-urlencode "DEPLOY_TO_EC2=true" \
+            "${JENKINS_URL%/}/job/$JENKINS_JOB/buildWithParameters"
+          echo "Jenkins deployment requested for $TAG"

@@ -1,56 +1,61 @@
+// Manual rollback. Uses the same Jenkins setup as Jenkinsfile.
 pipeline {
     agent any
 
     options {
         timestamps()
         disableConcurrentBuilds()
-        timeout(time: 20, unit: 'MINUTES')
+        timeout(time: 25, unit: 'MINUTES')
     }
 
     parameters {
         booleanParam(
             name: 'ROLLBACK_TO_PREVIOUS',
             defaultValue: false,
-            description: 'Explicitly authorize rollback to the previous production container'
+            description: 'Explicitly authorize a production rollback'
+        )
+        string(
+            name: 'TARGET_TAG',
+            defaultValue: '',
+            description: 'Optional: a tag deployed earlier. Empty means the previous release.'
         )
     }
 
     environment {
-        AWS_DEFAULT_REGION = 'ap-southeast-2'
-        AWS_CONFIG_FILE = '/var/jenkins_home/.aws/config'
+        AWS_REGION = 'ap-southeast-2'
     }
 
     stages {
         stage('Validate rollback scripts') {
             steps {
-                sh 'bash -n scripts/rollback.sh scripts/rollback-container.sh'
-            }
-        }
-
-        stage('AWS identity') {
-            when {
-                expression { return params.ROLLBACK_TO_PREVIOUS }
-            }
-            steps {
-                sh 'aws sts get-caller-identity --query Account --output text | grep -Fx 636621822646'
+                sh '''
+                    set -eu
+                    for script in scripts/*.sh scripts/lib/*.sh; do bash -n "$script"; done
+                '''
             }
         }
 
         stage('Rollback via SSM') {
+            when {
+                expression { return params.ROLLBACK_TO_PREVIOUS }
+            }
+            environment {
+                AWS_ACCESS_KEY_ID = credentials('aws-access-key-id')
+                AWS_SECRET_ACCESS_KEY = credentials('aws-secret-access-key')
+                ROLLBACK_ENABLED = 'true'
+            }
             steps {
-                withEnv(["ROLLBACK_ENABLED=${params.ROLLBACK_TO_PREVIOUS ? 'true' : 'false'}"]) {
-                    sh 'bash scripts/rollback.sh'
-                }
+                sh 'bash scripts/rollback-compose.sh "$TARGET_TAG"'
             }
         }
     }
 
     post {
         success {
-            echo 'CloudLaunch rollback pipeline completed.'
+            echo "Rollback pipeline completed. Rollback performed: ${params.ROLLBACK_TO_PREVIOUS}"
         }
         failure {
-            echo 'CloudLaunch rollback failed. Inspect SSM output and EC2 container state.'
+            echo 'Rollback failed. Inspect the SSM output and EC2 container state.'
         }
     }
 }

@@ -2,7 +2,7 @@
 set -euo pipefail
 
 REGION="ap-southeast-2"
-INSTANCE_ID="i-048eacafbcbab68c7"
+INSTANCE_ID="${INSTANCE_ID:?Set INSTANCE_ID to the EC2 instance ID}"
 
 echo "Checking CloudLaunch EC2 deployment..."
 

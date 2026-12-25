@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 set -euo pipefail
 REGION=ap-southeast-2
-INSTANCE_ID=i-048eacafbcbab68c7
-ACCOUNT=636621822646
+INSTANCE_ID="${INSTANCE_ID:?Set INSTANCE_ID to the EC2 instance ID}"
+ACCOUNT="${AWS_ACCOUNT_ID:?Set AWS_ACCOUNT_ID to the 12-digit account ID}"
 REGISTRY="$ACCOUNT.dkr.ecr.$REGION.amazonaws.com"
 TAG="${1:?Usage: scripts/deploy.sh IMAGE_TAG}"
 [[ "$TAG" =~ ^[a-zA-Z0-9_.-]+$ ]] || { echo 'ERROR: Invalid image tag' >&2; exit 1; }

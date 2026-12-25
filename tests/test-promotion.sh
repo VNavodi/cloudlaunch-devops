@@ -28,7 +28,7 @@ echo "PASS: Rollback disabled by default"
 
 if PROMOTION_ENABLED=false \
   ./scripts/promote-container.sh \
-  636621822646.dkr.ecr.ap-southeast-2.amazonaws.com/cloudlaunch@sha256:c8536f51ae7d4c519ec280cab315043d097f2f903e9c2fc161d77bc6920062b0 \
+  123456789012.dkr.ecr.ap-southeast-2.amazonaws.com/cloudlaunch@sha256:c8536f51ae7d4c519ec280cab315043d097f2f903e9c2fc161d77bc6920062b0 \
   >/dev/null; then
   echo "PASS: Production promotion disabled by default"
 else

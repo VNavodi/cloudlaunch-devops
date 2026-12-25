@@ -2,13 +2,14 @@
 set -Eeuo pipefail
 
 REGION=ap-southeast-2
-INSTANCE_ID=i-048eacafbcbab68c7
-ACCOUNT=636621822646
 
 if [[ "${ROLLBACK_ENABLED:-false}" != true ]]; then
   echo 'DRY RUN: Rollback not authorized. No AWS commands sent.'
   exit 0
 fi
+
+INSTANCE_ID="${INSTANCE_ID:?Set INSTANCE_ID to the EC2 instance ID}"
+ACCOUNT="${AWS_ACCOUNT_ID:?Set AWS_ACCOUNT_ID to the 12-digit account ID}"
 
 for cmd in aws python3 base64; do
   command -v "$cmd" >/dev/null || {

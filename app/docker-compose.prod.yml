@@ -1,8 +1,13 @@
 services:
   backend:
-    image: 636621822646.dkr.ecr.ap-southeast-2.amazonaws.com/cloudlaunch-backend:${IMAGE_TAG:-v1}
+    image: ${ECR_REGISTRY:?ECR_REGISTRY is required}/cloudlaunch-backend:${IMAGE_TAG:?IMAGE_TAG is required}
     container_name: cloudlaunch-backend
     restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     environment:
       NODE_ENV: production
       PORT: 3000
@@ -20,14 +25,19 @@ services:
       start_period: 10s
 
   frontend:
-    image: 636621822646.dkr.ecr.ap-southeast-2.amazonaws.com/cloudlaunch-frontend:${IMAGE_TAG:-v1}
+    image: ${ECR_REGISTRY:?ECR_REGISTRY is required}/cloudlaunch-frontend:${IMAGE_TAG:?IMAGE_TAG is required}
     container_name: cloudlaunch-frontend
     restart: unless-stopped
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
     depends_on:
       backend:
         condition: service_healthy
     ports:
-      - "80:80"
+      - "${HTTP_PORT:-80}:80"
     healthcheck:
       test: ["CMD", "wget", "--quiet", "--spider", "http://127.0.0.1/health"]
       interval: 10s

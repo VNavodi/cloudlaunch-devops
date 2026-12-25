@@ -1,82 +1,111 @@
-# CloudLaunch deployment implementation
+# CloudLaunch deployment guide
 
-## What is implemented
+## 1. Create the infrastructure
 
-- `scripts/deploy.sh IMAGE_TAG`: resolve immutable ECR digest, send a single SSM command to the designated EC2 instance, acquire remote `flock`, skip already-deployed image, log into ECR using the **EC2 instance IAM role**, pull the digest, test a loopback-only candidate on port 3001, and promote it on port 3000.
-- `scripts/promote-container.sh IMAGE_DIGEST_URI`: verify production and image, preserve stopped previous container as `cloudlaunch-app-previous`, launch replacement, check `/health`, and attempt rollback on failure or handled termination.
-- `scripts/rollback-container.sh`: explicitly gated manual rollback; preserves the failed deployment as `cloudlaunch-app-failed`.
-- `Jenkinsfile`: parameterized manual CD for an **already-published ECR image**; default deployment is off.
-
-## Requirements / setup
-
-1. EC2 must be running and SSM Online; AWS CLI and Docker must be installed on EC2. EC2 instance role needs ECR read permissions, and SSM Agent needs its managed permissions. The production container must be healthy and listening only on `127.0.0.1:3000`.
-2. The operator or Jenkins execution environment needs AWS CLI with short-lived, authorized credentials to call `ecr:DescribeImages`, `ssm:SendCommand`, `ssm:GetCommandInvocation`, and `sts:GetCallerIdentity` (Jenkins). **Do not copy a personal AWS CLI session or admin keys into the Jenkins image or Git.** Prefer an approved short-lived identity/credential broker for Jenkins. The repository does not provision that identity.
-3. The Jenkins agent requires Bash, Python 3, AWS CLI and `base64`. Rebuild the custom Jenkins image to include Python 3. The Jenkins pipeline only deploys images that are already present in ECR; image build/push automation is **not** included.
-4. Review `INSTANCE_ID`, AWS account and region in scripts before use. Both deploy and rollback are disruptive operations, not zero-downtime deployments.
-
-## Safe commands
+You need Terraform 1.6 or later and AWS CLI credentials for the target account.
 
 ```bash
-# Local no-change preview; no AWS credentials needed until the image is resolved:
-./scripts/promote-container.sh invalid-image
-
-# Resolve image in ECR, but make NO EC2 changes:
-./scripts/deploy.sh v1
-
-# Only after approved AWS credentials, a new immutable image, and maintenance window:
-DEPLOY_ENABLED=true ./scripts/deploy.sh v2
+cd terraform
+terraform init
+terraform plan
+terraform apply
+terraform output
 ```
 
-Jenkins: **Build with Parameters**, specify an existing ECR `IMAGE_TAG`, and only select `DEPLOY_TO_EC2` when intentionally authorizing production changes. The default false setting performs no EC2 modification.
+Terraform state is stored locally and is not in Git. Keep it safe. If a `terraform.tfstate` from another AWS account is present, move it elsewhere first.
 
-## Rollback / recovery
+## 2. Configure GitHub
 
-A successful promotion **retains** `cloudlaunch-app-previous` to support rollback. This intentionally blocks subsequent promotions until the operator explicitly reviews and resolves that backup; do not delete it automatically. The manual rollback script is meant to run **on EC2** only, with `ROLLBACK_ENABLED=true`; do not run it on the laptop with production defaults. Isolated local Docker testing is supported using explicit APP_NAME, PREVIOUS_NAME, FAILED_NAME, HEALTH_PORT, and LOCK_FILE overrides. It retains the replaced container as `cloudlaunch-app-failed`. If recovery fails, inspect container state and logs manually before further changes.
+In **Settings → Secrets and variables → Actions**:
 
-The automatic recovery trap is best-effort: it cannot protect against EC2 power loss, forced kill, or every Docker daemon failure. SSM command timeouts can leave the remote command still running; check the command ID and EC2 state before retrying. Do not start concurrent deployments. A failed promotion may cause temporary downtime.
+| Type | Name | Value |
+|---|---|---|
+| Secret | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | IAM user that can push to the two ECR repositories |
+| Secret | `JENKINS_USER`, `JENKINS_API_TOKEN` | Jenkins user and its API token |
+| Variable | `AWS_DEPLOY_ENABLED` | `true` to push images to ECR |
+| Variable | `JENKINS_URL` | Jenkins address reachable from the internet. Leave unset to deploy manually. |
+| Variable | `JENKINS_JOB` | Optional; defaults to `CloudLaunch-Pipeline` |
 
-## Not yet complete
+Use HTTPS for `JENKINS_URL`; over HTTP the API token is sent unencrypted.
 
-- Jenkins short-lived AWS authentication provisioning and permission validation
-- Automated build/push of new immutable image tags to ECR
-- Live EC2 end-to-end promotion/rollback verification
-- Monitoring, notifications, and full DevSecOps security gates
+## 3. Configure Jenkins
 
-## Jenkins rollback pipeline
+```bash
+docker build -t cloudlaunch-jenkins jenkins
+docker run -d --name cloudlaunch-jenkins-server -p 8081:8080 \
+  -v cloudlaunch_jenkins_home:/var/jenkins_home cloudlaunch-jenkins
+```
 
-Jenkins job: `CloudLaunch-Rollback-Pipeline`
+1. Open port 8081 and install the suggested plugins.
+2. Under **Manage Jenkins → System**, add global environment variables `AWS_ACCOUNT_ID` and `INSTANCE_ID` (from `terraform output`).
+3. Under **Credentials**, add two *Secret text* entries: `aws-access-key-id` and `aws-secret-access-key`.
+4. Create two *Pipeline from SCM* jobs for the `main` branch:
+   - `CloudLaunch-Pipeline`, script path `Jenkinsfile`
+   - `CloudLaunch-Rollback-Pipeline`, script path `Jenkinsfile.rollback`
+5. Run each job once with its defaults. This changes nothing on AWS and makes Jenkins load the parameters.
 
-- Pipeline definition: Pipeline script from SCM
-- Repository: https://github.com/VNavodi/cloudlaunch-devops.git
-- Branch: `*/main`
-- Script path: `Jenkinsfile.rollback`
-- Parameter: `ROLLBACK_TO_PREVIOUS` (default: false)
+The Jenkins IAM user needs `sts:GetCallerIdentity`, `ecr:DescribeImages`, `ssm:SendCommand` and `ssm:GetCommandInvocation`.
 
-The default build is a dry-run. It validates rollback scripts without
-sending AWS commands or modifying production.
+## 4. Deploy
 
-Setting `ROLLBACK_TO_PREVIOUS=true` explicitly authorizes a real
-rollback through AWS Systems Manager. This must only be done after
-reviewing the current EC2 state and backup container.
+Pushing to `main` deploys automatically once steps 1–3 are complete. To deploy by hand, run `CloudLaunch-Pipeline` with an `IMAGE_TAG` and `DEPLOY_TO_EC2` selected, or use the script:
 
-## Verified local rollback tests
+```bash
+export AWS_ACCOUNT_ID=<account-id> INSTANCE_ID=<instance-id>
 
-The following tests were completed using isolated Docker containers:
+# Checks only; EC2 is not changed
+./scripts/deploy-compose.sh <commit-sha>
 
-| Test | Result |
-|---|---|
-| Successful rollback from v2 to v1 | Passed |
-| Restored v1 health check | Passed |
-| Unhealthy backup rollback failure | Passed |
-| Automatic recovery of original healthy v2 | Passed |
-| Failed rollback exit code equals 1 | Passed |
-| Jenkins rollback dry-run on commit fd79ca4 | Passed |
+# Real deployment
+DEPLOY_ENABLED=true ./scripts/deploy-compose.sh <commit-sha>
+```
 
-Local tests used configurable container names, host ports and lock files.
-The default production settings remain unchanged.
+On EC2, `compose-release.sh` then:
 
-These results validate the tested local scenarios only. Real AWS EC2
-rollback, unexpected Docker failures, and all recovery edge cases
-have not been fully verified.
+1. Takes a lock, so two operations cannot overlap.
+2. Pulls the new images. If this fails, the running containers are not touched.
+3. Starts the release and checks `/`, `/health` and `/api/services`.
+4. If healthy, records it as current and the old one as previous.
+5. If not, restores the old release. The Jenkins build still fails, so the problem is visible.
 
-Do not run production rollback without explicit authorization.
+A failed first deployment has nothing to restore and needs manual attention.
+
+## 5. Roll back manually
+
+Run `CloudLaunch-Rollback-Pipeline` with `ROLLBACK_TO_PREVIOUS` selected, or:
+
+```bash
+# Previous release
+ROLLBACK_ENABLED=true ./scripts/rollback-compose.sh
+
+# A specific release deployed earlier
+ROLLBACK_ENABLED=true ./scripts/rollback-compose.sh <commit-sha>
+```
+
+After a rollback the previous release is cleared, so running it twice cannot bring back the bad version.
+
+## Troubleshooting
+
+Connect with `aws ssm start-session --target <instance-id>` (needs the Session Manager plugin), then:
+
+```bash
+sudo docker ps -a
+sudo docker logs cloudlaunch-backend
+sudo cat /opt/cloudlaunch/current_tag /opt/cloudlaunch/previous_tag
+sudo cat /var/log/cloudlaunch-bootstrap.log
+```
+
+If Jenkins times out, the SSM command may still be running on EC2. Check its status before retrying.
+
+## Legacy scripts
+
+`deploy.sh`, `promote-container.sh`, `rollback.sh`, `rollback-container.sh` and `check-deployment.sh` belong to the earlier single-container design. They are not used by the pipelines and can be removed once the Compose deployment has been proven on AWS.
+
+## Remove the infrastructure
+
+```bash
+cd terraform
+terraform destroy
+```
+
+ECR repositories must be empty before Terraform can delete them.
