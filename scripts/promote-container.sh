@@ -2,7 +2,7 @@
 set -Eeuo pipefail
 
 IMAGE="${1:?Usage: promote-container.sh IMAGE_DIGEST_URI}"
-if [[ ! "$IMAGE" =~ ^636621822646\.dkr\.ecr\.ap-southeast-2\.amazonaws\.com/cloudlaunch@sha256:[a-f0-9]{64}$ ]]; then
+if [[ ! "$IMAGE" =~ ^[0-9]{12}\.dkr\.ecr\.ap-southeast-2\.amazonaws\.com/cloudlaunch@sha256:[a-f0-9]{64}$ ]]; then
   echo 'ERROR: Invalid CloudLaunch image digest URI' >&2
   exit 1
 fi
