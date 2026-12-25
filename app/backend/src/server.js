@@ -1,4 +1,7 @@
+const crypto = require("node:crypto");
 const express = require("express");
+const monitor = require("./monitor");
+const store = require("./store");
 
 const app = express();
 const PORT = process.env.PORT || 3000;
@@ -8,9 +11,9 @@ const ENVIRONMENT = process.env.NODE_ENV || "development";
 const STARTED_AT = new Date();
 
 const ENVIRONMENTS = ["production", "staging", "development"];
-const STATUSES = ["healthy", "degraded", "down"];
 const MAX_SERVICES = 100;
 const MAX_NAME_LENGTH = 60;
+const MAX_URL_LENGTH = 500;
 
 // Request metrics since start. Health checks and status polling are left out
 // because they would drown the real traffic.
@@ -31,17 +34,42 @@ app.use((req, res, next) => {
 
 app.use(express.json({ limit: "10kb" }));
 
-let nextId = 1;
-function createService(name, environment, status = "healthy") {
-  return { id: nextId++, name, environment, status, updatedAt: new Date().toISOString() };
+// Editing is refused when ADMIN_TOKEN is not set. Service URLs are requested by
+// this server, so an open form would let visitors aim it at any address.
+const digest = (text) => crypto.createHash("sha256").update(text).digest();
+function requireAdmin(req, res, next) {
+  const expected = process.env.ADMIN_TOKEN;
+  if (!expected) return res.status(503).json({ error: "Editing is off: ADMIN_TOKEN is not set on the server" });
+
+  const [scheme, token = ""] = (req.get("Authorization") || "").split(" ");
+  if (scheme !== "Bearer" || !crypto.timingSafeEqual(digest(token), digest(expected))) {
+    return res.status(401).json({ error: "The admin password is not correct" });
+  }
+  return next();
 }
 
-// Held in memory: changes are lost when the backend restarts.
-const services = [
-  createService("Web application", "production"),
-  createService("API service", "production"),
-  createService("Worker queue", "staging", "degraded")
-];
+function parseUrl(value) {
+  try {
+    const url = new URL(value);
+    const valid = ["http:", "https:"].includes(url.protocol) && !url.username && !url.password;
+    return valid && url.href.length <= MAX_URL_LENGTH ? url.href : null;
+  } catch {
+    return null;
+  }
+}
+
+// Returns { error } or { service } with clean values.
+function parseService(body) {
+  const { name, environment = "production", url } = body || {};
+
+  if (typeof name !== "string" || !name.trim()) return { error: "A service name is required" };
+  if (name.trim().length > MAX_NAME_LENGTH) return { error: `Use ${MAX_NAME_LENGTH} characters or fewer for the name` };
+  if (!ENVIRONMENTS.includes(environment)) return { error: `Environment must be one of: ${ENVIRONMENTS.join(", ")}` };
+
+  const href = typeof url === "string" ? parseUrl(url.trim()) : null;
+  if (!href) return { error: "Enter a full URL starting with http:// or https://" };
+  return { service: { name: name.trim(), environment, url: href } };
+}
 
 app.get("/", (req, res) => {
   res.json({
@@ -78,53 +106,52 @@ app.get("/api/status", (req, res) => {
 });
 
 app.get("/api/services", (req, res) => {
-  res.json({ services });
+  res.set("Cache-Control", "no-store").json({ services: store.list() });
 });
 
-app.post("/api/services", (req, res) => {
-  const { name, environment = "staging" } = req.body || {};
+// Lets the dashboard test a password before keeping it.
+app.get("/api/admin", requireAdmin, (req, res) => res.status(204).end());
 
-  if (!name || typeof name !== "string" || !name.trim()) {
-    return res.status(400).json({ error: "A service name is required" });
-  }
-  if (name.trim().length > MAX_NAME_LENGTH) {
-    return res.status(400).json({ error: `Use ${MAX_NAME_LENGTH} characters or fewer for the name` });
-  }
-  if (!ENVIRONMENTS.includes(environment)) {
-    return res.status(400).json({ error: `Environment must be one of: ${ENVIRONMENTS.join(", ")}` });
-  }
-  if (services.length >= MAX_SERVICES) {
-    return res.status(409).json({ error: `The inventory is full (${MAX_SERVICES} services)` });
+app.post("/api/services", requireAdmin, async (req, res) => {
+  const { error, service } = parseService(req.body);
+  if (error) return res.status(400).json({ error });
+  if (store.count() >= MAX_SERVICES) {
+    return res.status(409).json({ error: `The list is full (${MAX_SERVICES} services)` });
   }
 
-  const service = createService(name.trim(), environment);
-  services.push(service);
-  return res.status(201).json({ service });
+  const id = store.add(service);
+  await monitor.check({ id, url: service.url });
+  return res.status(201).json({ service: store.get(id) });
 });
 
-app.patch("/api/services/:id", (req, res) => {
-  const service = services.find(({ id }) => id === Number(req.params.id));
-  if (!service) return res.status(404).json({ error: "Service not found" });
+app.patch("/api/services/:id", requireAdmin, async (req, res) => {
+  const current = store.get(Number(req.params.id));
+  if (!current) return res.status(404).json({ error: "Service not found" });
 
-  const { status } = req.body || {};
-  if (!STATUSES.includes(status)) {
-    return res.status(400).json({ error: `Status must be one of: ${STATUSES.join(", ")}` });
-  }
+  const { error, service } = parseService({ ...current, ...req.body });
+  if (error) return res.status(400).json({ error });
 
-  service.status = status;
-  service.updatedAt = new Date().toISOString();
-  return res.json({ service });
+  store.update(current.id, service);
+  await monitor.check({ id: current.id, url: service.url });
+  return res.json({ service: store.get(current.id) });
 });
 
-app.delete("/api/services/:id", (req, res) => {
-  const index = services.findIndex(({ id }) => id === Number(req.params.id));
-  if (index === -1) return res.status(404).json({ error: "Service not found" });
-
-  services.splice(index, 1);
+app.delete("/api/services/:id", requireAdmin, (req, res) => {
+  if (!store.remove(Number(req.params.id))) return res.status(404).json({ error: "Service not found" });
   return res.status(204).end();
 });
 
+app.use("/api", (req, res) => res.status(404).json({ error: "Not found" }));
+
+app.use((error, req, res, next) => {
+  if (res.headersSent) return next(error);
+  const status = error.status || 500;
+  if (status >= 500) console.error(error);
+  return res.status(status).json({ error: status >= 500 ? "Something went wrong on the server" : "The request is not valid" });
+});
+
 if (require.main === module) {
+  monitor.start();
   app.listen(PORT, "0.0.0.0", () => {
     console.log(`CloudLaunch running on port ${PORT}`);
   });

@@ -14,6 +14,11 @@ COPY --from=dependencies --chown=node:node /app/node_modules ./node_modules
 COPY --chown=node:node package*.json ./
 COPY --chown=node:node backend/ ./backend/
 
+# The database lives in a volume, which takes its owner from this directory.
+RUN mkdir /data && chown node:node /data
+ENV DATABASE_PATH=/data/cloudlaunch.db
+VOLUME /data
+
 USER node
 EXPOSE 3000
 CMD ["node", "backend/src/server.js"]

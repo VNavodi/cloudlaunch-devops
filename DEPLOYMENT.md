@@ -67,6 +67,16 @@ On EC2, `compose-release.sh` then:
 
 A failed first deployment has nothing to restore and needs manual attention.
 
+### Admin password
+
+The first deployment creates a password for editing the Services page. Read it on EC2 (see Troubleshooting for how to connect):
+
+```bash
+sudo cat /opt/cloudlaunch/admin_token
+```
+
+To change it, delete that file and deploy again.
+
 ## 5. Roll back manually
 
 Run `CloudLaunch-Rollback-Pipeline` with `ROLLBACK_TO_PREVIOUS` selected, or:

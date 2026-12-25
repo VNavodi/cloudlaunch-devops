@@ -91,10 +91,14 @@ echo 'PASS: Rollback refused when nothing is deployed'
 
 deploy v1 || fail 'first deployment'
 expect_state v1 '' v1
+TOKEN=$(cat "$STATE_DIR/admin_token")
+[[ ${#TOKEN} -eq 32 && $(stat -c %a "$STATE_DIR/admin_token") == 600 ]] || fail 'admin password missing or readable by others'
 deploy v2 || fail 'second deployment'
 expect_state v2 v1 v2
 deploy v2 || fail 'repeat deployment'
 expect_state v2 v1 v2
+[[ "$(cat "$STATE_DIR/admin_token")" == "$TOKEN" ]] || fail 'admin password changed between deployments'
+! grep -q -- "$TOKEN" "$WORK/output" "$MOCK_LOG" || fail 'admin password was printed'
 echo 'PASS: Deployments succeed and record the previous release'
 
 ! deploy bad3 || fail 'failed start should fail the deployment'

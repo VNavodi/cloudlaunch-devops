@@ -2,7 +2,7 @@ import React from "react";
 import LatencyChart from "../components/LatencyChart.jsx";
 import Runs from "../components/Runs.jsx";
 import { Badge, External, Facts, Icon, PageHead, Panel } from "../components/ui.jsx";
-import { REPO_URL, dateTime, duration, isCommit, shortVersion, title } from "../lib.js";
+import { REPO_URL, STATUS_TONE, dateTime, duration, isCommit, shortVersion, title } from "../lib.js";
 
 function Stat({ label, value, unit, note }) {
   return (
@@ -54,8 +54,9 @@ export default function Overview({ live, inventory, runs, refresh }) {
         <Panel title="API response time" note="Milliseconds, measured every 5 seconds while this page is open">
           <LatencyChart samples={samples} />
         </Panel>
-        <Panel title="Service inventory" action={<a className="link" href="#services">Manage</a>}>
-          {!inventory.services ? <p className="empty">{inventory.error || "Loading services…"}</p> : (
+        <Panel title="Monitored services" action={<a className="link" href="#services">Manage</a>}>
+          {!inventory.services ? <p className="empty">{inventory.error || "Loading services…"}</p>
+            : !services.length ? <p className="empty">No services are monitored yet.</p> : (
             <>
               <p className="tally"><strong>{healthy}</strong> of {services.length} healthy</p>
               <div className="bar" aria-hidden="true">
@@ -69,7 +70,7 @@ export default function Overview({ live, inventory, runs, refresh }) {
                   {attention.slice(0, 4).map((service) => (
                     <li key={service.id}>
                       <div><strong>{service.name}</strong><span>{title(service.environment)}</span></div>
-                      <Badge tone={service.status === "down" ? "red" : "amber"}>{title(service.status)}</Badge>
+                      <Badge tone={STATUS_TONE[service.status]}>{title(service.status)}</Badge>
                     </li>
                   ))}
                 </ul>

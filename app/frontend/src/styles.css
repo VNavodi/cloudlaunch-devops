@@ -47,6 +47,7 @@ footer { display: flex; justify-content: space-between; gap: 16px; padding: 20px
 /* Page heading and controls */
 .page-head { display: flex; justify-content: space-between; align-items: flex-end; gap: 24px; margin-bottom: 4px; }
 h1 { font: 600 30px/1.2 var(--display); letter-spacing: -0.02em; }
+.page-actions { display: flex; gap: 10px; }
 .page-head p { color: var(--muted); margin-top: 6px; }
 .button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 40px; padding: 0 15px; border: 1px solid var(--line); border-radius: 8px; background: var(--raised); color: var(--text); font: 600 14px "DM Sans", system-ui, sans-serif; white-space: nowrap; cursor: pointer; }
 .button:hover { border-color: #3d5a7c; }
@@ -137,7 +138,7 @@ input::placeholder { color: #8398af; }
 
 /* Services */
 .filters { display: flex; align-items: center; gap: 10px; }
-td select, dialog select { text-transform: capitalize; }
+dialog select { text-transform: capitalize; }
 .search { position: relative; flex: 0 1 300px; }
 .search .icon { position: absolute; left: 12px; top: 12px; color: var(--muted); }
 .search input { width: 100%; padding-left: 37px; }
@@ -148,17 +149,16 @@ th { padding: 13px 12px 13px 0; color: var(--muted); font-size: 13px; font-weigh
 td { height: 60px; padding: 8px 12px 8px 0; border-top: 1px solid var(--line); text-transform: none; }
 td:nth-child(2) { text-transform: capitalize; }
 .name { font-weight: 600; overflow-wrap: anywhere; }
+.name a, .detail { display: block; color: var(--muted); font-size: 13px; font-weight: 400; }
+.name a { text-decoration: none; }
+.name a:hover { text-decoration: underline; }
+.detail { margin-top: 3px; }
 .when { color: var(--muted); }
 .row-action { width: 130px; padding-right: 0; text-align: right; white-space: nowrap; }
 .icon-button { display: inline-grid; place-items: center; width: 40px; height: 40px; margin-right: -11px; border: 0; border-radius: 8px; background: none; color: var(--muted); cursor: pointer; }
 .icon-button:hover { background: var(--raised); color: var(--red); }
 .text { min-height: 40px; padding: 0 8px; border: 0; background: none; color: var(--muted); font: 600 14px "DM Sans", system-ui, sans-serif; cursor: pointer; }
 .text.danger { color: var(--red); }
-.status { min-height: 34px; font-size: 14px; font-weight: 600; }
-.status.healthy { color: var(--mint); }
-.status.degraded { color: var(--amber); }
-.status.down { color: var(--red); }
-.status option { color: var(--text); }
 dialog { width: min(420px, calc(100vw - 32px)); padding: 26px; border: 1px solid #34506f; border-radius: 14px; background: var(--surface); color: var(--text); }
 dialog::backdrop { background: rgb(3 8 16 / 72%); }
 dialog h2 { font: 600 20px var(--display); margin-bottom: 18px; }
@@ -211,5 +211,6 @@ dialog input, dialog select { width: 100%; margin-bottom: 16px; background: var(
   .count { width: 100%; }
   .table-panel { padding: 4px 16px; }
   .when, th:nth-child(4), td:nth-child(2), th:nth-child(2) { display: none; }
-  .row-action { width: 104px; }
+  .row-action { width: 118px; }
+  .page-actions .button { flex: 1; }
 }
