@@ -65,7 +65,22 @@ npm ci
 npm run dev
 ```
 
-The API exposes `GET /health`, `GET /api/services` and `POST /api/services`. Services are held in memory, so added services are lost when the backend restarts.
+| Endpoint | Purpose |
+|---|---|
+| `GET /health` | Health check |
+| `GET /api/status` | Running release, uptime, memory and request counts |
+| `GET`, `POST /api/services` | List or add services |
+| `PATCH`, `DELETE /api/services/:id` | Change a status or remove a service |
+
+Services are held in memory, so changes are lost when the backend restarts.
+
+## Dashboard
+
+- **Overview:** the running release, response time, request counts, memory and recent pipeline runs.
+- **Services:** a demo inventory with search, filters and editing.
+- **Pipeline:** each delivery stage, GitHub Actions history, and infrastructure details.
+
+Pipeline history comes from GitHub's public API, requested by the visitor's browser.
 
 ## Run the tests
 
@@ -93,7 +108,9 @@ See [DEPLOYMENT.md](DEPLOYMENT.md) for setup, deployment and rollback.
 
 ## Current limitations
 
-- The pipeline has not yet been run end to end on AWS.
+- Jenkins deployments are started by hand; the automatic trigger from GitHub is not connected yet.
+- Rollback has been tested locally, but not yet on AWS.
 - The application is served over HTTP; HTTPS needs a domain name.
+- The API has no login, so anyone who can open the site can edit the demo inventory.
 - CloudWatch monitoring and failure alerts are not implemented.
 - A deployment replaces the running containers, so expect a short interruption.

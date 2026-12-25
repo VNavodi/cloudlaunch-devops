@@ -50,3 +50,43 @@ test("POST /api/services rejects a missing, blank or non-string name", async () 
     assert.equal(response.body.error, "A service name is required");
   }
 });
+
+test("POST /api/services rejects an unknown environment and a long name", async () => {
+  for (const body of [{ name: "Billing", environment: "moon" }, { name: "x".repeat(61) }]) {
+    const response = await request(app).post("/api/services").send(body);
+    assert.equal(response.status, 400);
+  }
+});
+
+test("PATCH and DELETE /api/services/:id update and remove a service", async () => {
+  const { body } = await request(app)
+    .post("/api/services")
+    .send({ name: "Temporary", environment: "development" });
+  const url = `/api/services/${body.service.id}`;
+
+  const invalid = await request(app).patch(url).send({ status: "sleepy" });
+  assert.equal(invalid.status, 400);
+
+  const updated = await request(app).patch(url).send({ status: "down" });
+  assert.equal(updated.status, 200);
+  assert.equal(updated.body.service.status, "down");
+
+  assert.equal((await request(app).delete(url)).status, 204);
+  assert.equal((await request(app).delete(url)).status, 404);
+  assert.equal((await request(app).patch(url).send({ status: "down" })).status, 404);
+});
+
+test("GET /api/status reports the release and ignores its own polling", async () => {
+  const first = await request(app).get("/api/status");
+  assert.equal(first.status, 200);
+  assert.equal(first.body.version, "1.0.0");
+  assert.ok(first.body.memoryMb > 0);
+
+  await request(app).get("/health");
+  const second = await request(app).get("/api/status");
+  assert.equal(second.body.requests.total, first.body.requests.total);
+
+  await request(app).get("/api/services");
+  const third = await request(app).get("/api/status");
+  assert.equal(third.body.requests.total, first.body.requests.total + 1);
+});

@@ -11,6 +11,7 @@ services:
     environment:
       NODE_ENV: production
       PORT: 3000
+      APP_VERSION: ${IMAGE_TAG:?IMAGE_TAG is required}
     expose:
       - "3000"
     healthcheck:
