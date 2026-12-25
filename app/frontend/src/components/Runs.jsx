@@ -1,5 +1,5 @@
 import React from "react";
-import { REPO_URL, ago, duration } from "../lib.js";
+import { REPO_URL, ago, canDeploy, duration } from "../lib.js";
 import { Badge } from "./ui.jsx";
 
 function outcome({ status, conclusion }) {
@@ -9,7 +9,7 @@ function outcome({ status, conclusion }) {
   return ["red", "Failed"];
 }
 
-export default function Runs({ data, version, limit = 8 }) {
+export default function Runs({ data, version, limit = 8, onDeploy }) {
   const { runs, error } = data;
   if (!runs) return <p className="empty">{error || "Loading pipeline runs…"}</p>;
   if (!runs.length) return <p className="empty">No pipeline runs on main yet.</p>;
@@ -29,6 +29,9 @@ export default function Runs({ data, version, limit = 8 }) {
               </p>
             </div>
             {run.head_sha === version && <span className="deployed">Deployed here</span>}
+            {onDeploy && version && canDeploy(run, version) && (
+              <button className="button small" aria-label={`Deploy ${run.head_sha.slice(0, 7)}`} onClick={() => onDeploy(run)}>Deploy</button>
+            )}
             <span className="run-time">
               {run.status === "completed" ? duration((new Date(run.updated_at) - new Date(run.run_started_at)) / 1000) : "–"}
             </span>

@@ -53,6 +53,8 @@ h1 { font: 600 30px/1.2 var(--display); letter-spacing: -0.02em; }
 .button.primary { background: var(--mint); border-color: var(--mint); color: #06201a; }
 .button.primary:hover { background: #8cf0d3; }
 .button:disabled { opacity: 0.5; cursor: default; }
+.button.small { min-height: 34px; padding: 0 13px; }
+a.button { text-decoration: none; }
 .link { display: inline-flex; align-items: center; gap: 5px; color: var(--mint); font-size: 14px; font-weight: 500; text-decoration: none; white-space: nowrap; }
 .link:hover, .runs a:hover { text-decoration: underline; }
 .alert { padding: 12px 15px; border: 1px solid #74414a; border-radius: 8px; background: #2c1a26; color: #ffc2c4; }
@@ -162,6 +164,16 @@ dialog::backdrop { background: rgb(3 8 16 / 72%); }
 dialog h2 { font: 600 20px var(--display); margin-bottom: 18px; }
 dialog label { display: block; margin-bottom: 6px; color: var(--muted); font-size: 14px; }
 dialog input, dialog select { width: 100%; margin-bottom: 16px; background: var(--bg); }
+.deploy { width: min(520px, calc(100vw - 32px)); }
+.deploy h2 { margin-bottom: 2px; }
+.deploy-name, .deploy .hint { color: var(--muted); }
+.deploy-name { margin-bottom: 20px; }
+.copy-row { display: flex; gap: 8px; margin-bottom: 18px; }
+.copy-row input { flex: 1; min-width: 0; margin: 0; font: 13px ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
+.copy-row .button { min-width: 82px; }
+.deploy ol { list-style: decimal; padding-left: 20px; display: grid; gap: 6px; margin-bottom: 14px; }
+.deploy .hint { font-size: 13px; }
+.done { color: var(--mint); font-weight: 600; }
 .dialog-actions { display: flex; justify-content: flex-end; gap: 10px; margin-top: 10px; }
 
 @media (max-width: 960px) {
@@ -191,6 +203,7 @@ dialog input, dialog select { width: 100%; margin-bottom: 16px; background: var(
   .runs li { grid-template-columns: minmax(0, 1fr) auto; gap: 6px 12px; }
   .run-main { grid-column: 1 / -1; grid-row: 1; }
   .run-time { grid-column: auto; }
+  .runs .button { grid-row: 3; grid-column: 1 / -1; min-height: 40px; }
   .deployed { grid-row: 3; grid-column: 1 / -1; justify-self: start; }
   .filters { flex-wrap: wrap; }
   .search { flex: 1 0 100%; }

@@ -1,4 +1,5 @@
-import React from "react";
+import React, { useState } from "react";
+import DeployDialog from "../components/DeployDialog.jsx";
 import Runs from "../components/Runs.jsx";
 import { External, Facts, Icon, PageHead, Panel } from "../components/ui.jsx";
 import { REPO_URL } from "../lib.js";
@@ -12,6 +13,8 @@ const STAGES = [
 ];
 
 export default function Pipeline({ runs, version }) {
+  const [deploying, setDeploying] = useState(null);
+
   return (
     <>
       <PageHead title="Pipeline" note="How a commit reaches this server, and the recent runs that got it here.">
@@ -25,8 +28,9 @@ export default function Pipeline({ runs, version }) {
       {runs.runs && runs.error && <p className="alert" role="alert">{runs.error}</p>}
       <Panel title="Pipeline runs" note="GitHub Actions, main branch. Jenkins deploys separately, so a passed run is not always live."
         action={<External href={`${REPO_URL}/actions`}>GitHub</External>}>
-        <Runs data={runs} version={version} />
+        <Runs data={runs} version={version} onDeploy={setDeploying} />
       </Panel>
+      {deploying && <DeployDialog run={deploying} version={version} onClose={() => setDeploying(null)} />}
 
       <div className="split even">
         <Panel title="Infrastructure" note="Defined in Terraform" action={<External href={`${REPO_URL}/tree/main/terraform`}>Code</External>}>

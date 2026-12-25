@@ -3,6 +3,14 @@ import { useCallback, useEffect, useRef, useState } from "react";
 export const REPO = "VNavodi/cloudlaunch-devops";
 export const REPO_URL = `https://github.com/${REPO}`;
 
+// Where the Deploy button sends you. Override with VITE_JENKINS_URL at build time.
+export const JENKINS_URL = (import.meta.env.VITE_JENKINS_URL || "http://localhost:8081").replace(/\/$/, "");
+
+// The first CI run that pushed images to ECR; earlier commits cannot be deployed.
+const FIRST_DEPLOYABLE_RUN = 37;
+export const canDeploy = (run, version) =>
+  run.conclusion === "success" && run.run_number >= FIRST_DEPLOYABLE_RUN && run.head_sha !== version;
+
 const POLL_MS = 5000;
 const MAX_SAMPLES = 48;
 

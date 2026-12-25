@@ -78,7 +78,7 @@ Services are held in memory, so changes are lost when the backend restarts.
 
 - **Overview:** the running release, response time, request counts, memory and recent pipeline runs.
 - **Services:** a demo inventory with search, filters and editing.
-- **Pipeline:** each delivery stage, GitHub Actions history, and infrastructure details.
+- **Pipeline:** each delivery stage, GitHub Actions history, and infrastructure details. **Deploy** copies a release tag and opens the Jenkins build form; Jenkins still asks for a login. Set `VITE_JENKINS_URL` when building the frontend to change the Jenkins address.
 
 Pipeline history comes from GitHub's public API, requested by the visitor's browser.
 
