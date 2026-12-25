@@ -48,7 +48,7 @@ export default function Pipeline({ runs, version }) {
             ["Backend", "Express on Node.js, non-root user"],
             ["Routing", <>nginx forwards <code>/api</code> to the backend</>],
             ["Health", <><code>/health</code>, checked every 10 seconds</>],
-            ["Storage", "In memory, no database"]
+            ["Storage", "SQLite, on a Docker volume"]
           ]} />
         </Panel>
       </div>

@@ -16,3 +16,7 @@ crash.log
 
 # Local deployment backups
 scripts/*.backup
+
+
+# Local service database
+app/backend/data/

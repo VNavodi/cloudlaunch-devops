@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from "react";
 import { Icon } from "./components/ui.jsx";
-import { REPO_URL, useRuns, useServices, useStatus } from "./lib.js";
+import { REPO_URL, useAdmin, useRuns, useServices, useStatus } from "./lib.js";
 import Overview from "./views/Overview.jsx";
 import Pipeline from "./views/Pipeline.jsx";
 import Services from "./views/Services.jsx";
@@ -17,6 +17,7 @@ export default function App() {
   const live = useStatus();
   const inventory = useServices();
   const runs = useRuns();
+  const admin = useAdmin();
 
   useEffect(() => {
     const change = () => { setView(currentView()); window.scrollTo(0, 0); };
@@ -50,7 +51,7 @@ export default function App() {
           <p className="alert" role="alert">The API is not responding, so the figures below may be out of date. Retrying every 5 seconds.</p>
         )}
         {view === "overview" && <Overview live={live} inventory={inventory} runs={runs} refresh={refresh} />}
-        {view === "services" && <Services inventory={inventory} />}
+        {view === "services" && <Services inventory={inventory} admin={admin} />}
         {view === "pipeline" && <Pipeline runs={runs} version={live.status?.version} />}
       </main>
 

@@ -1,9 +1,26 @@
 
+process.env.DATABASE_PATH = ":memory:";
+process.env.ADMIN_TOKEN = "test-token";
+
+const http = require("node:http");
 const test = require("node:test");
 const assert = require("node:assert/strict");
 const request = require("supertest");
 
 const app = require("../src/server");
+const monitor = require("../backend/src/monitor");
+
+const admin = (method, url) => request(app)[method](url).set("Authorization", "Bearer test-token");
+
+// A real HTTP target whose response code the tests control.
+let targetStatus = 200;
+const target = http.createServer((req, res) => { res.statusCode = targetStatus; res.end(); });
+let targetUrl;
+test.before(async () => {
+  await new Promise((resolve) => target.listen(0, "127.0.0.1", resolve));
+  targetUrl = `http://127.0.0.1:${target.address().port}/`;
+});
+test.after(() => { target.closeAllConnections(); target.close(); });
 
 test("GET / returns application details", async () => {
   const response = await request(app).get("/");
@@ -21,59 +38,69 @@ test("GET /health returns healthy status", async () => {
   assert.equal(response.body.service, "cloudlaunch-api");
 });
 
-test("GET /api/services returns the service list", async () => {
+test("the service list starts empty", async () => {
   const response = await request(app).get("/api/services");
 
   assert.equal(response.status, 200);
-  assert.ok(Array.isArray(response.body.services));
-  assert.ok(response.body.services.length > 0);
+  assert.deepEqual(response.body.services, []);
 });
 
-test("POST /api/services adds a service with defaults", async () => {
-  const created = await request(app)
-    .post("/api/services")
-    .send({ name: "  Billing API  " });
+test("changes need the admin password", async () => {
+  const body = { name: "Billing", url: targetUrl };
+  assert.equal((await request(app).post("/api/services").send(body)).status, 401);
+  assert.equal((await request(app).post("/api/services").set("Authorization", "Bearer wrong").send(body)).status, 401);
+  assert.equal((await request(app).patch("/api/services/1").send(body)).status, 401);
+  assert.equal((await request(app).delete("/api/services/1")).status, 401);
+  assert.equal((await request(app).get("/api/admin")).status, 401);
+  assert.equal((await admin("get", "/api/admin")).status, 204);
 
+  delete process.env.ADMIN_TOKEN;
+  const unset = await admin("post", "/api/services").send(body);
+  process.env.ADMIN_TOKEN = "test-token";
+  assert.equal(unset.status, 503);
+});
+
+test("invalid services are rejected", async () => {
+  for (const body of [
+    {}, { name: "  ", url: targetUrl }, { name: 42, url: targetUrl }, { name: "x".repeat(61), url: targetUrl },
+    { name: "Billing", url: targetUrl, environment: "moon" },
+    { name: "Billing" }, { name: "Billing", url: "example.com" }, { name: "Billing", url: "file:///etc/passwd" },
+    { name: "Billing", url: "http://user:secret@example.com" }
+  ]) {
+    assert.equal((await admin("post", "/api/services").send(body)).status, 400, JSON.stringify(body));
+  }
+  const malformed = await admin("post", "/api/services").set("Content-Type", "application/json").send("{bad");
+  assert.equal(malformed.status, 400);
+  assert.ok(malformed.body.error);
+});
+
+test("a service is checked, edited and removed", async () => {
+  const created = await admin("post", "/api/services").send({ name: "  Billing API  ", url: targetUrl });
   assert.equal(created.status, 201);
   assert.equal(created.body.service.name, "Billing API");
-  assert.equal(created.body.service.environment, "staging");
+  assert.equal(created.body.service.status, "healthy");
+  assert.equal(created.body.service.detail, "HTTP 200");
+  const url = `/api/services/${created.body.service.id}`;
 
-  const list = await request(app).get("/api/services");
-  assert.ok(list.body.services.some(({ id }) => id === created.body.service.id));
-});
+  targetStatus = 500;
+  await monitor.checkAll();
+  targetStatus = 200;
+  const [failing] = (await request(app).get("/api/services")).body.services;
+  assert.equal(failing.status, "down");
+  assert.equal(failing.detail, "HTTP 500");
 
-test("POST /api/services rejects a missing, blank or non-string name", async () => {
-  for (const body of [{}, { name: "   " }, { name: 42 }]) {
-    const response = await request(app).post("/api/services").send(body);
+  const renamed = await admin("patch", url).send({ name: "Billing", status: "degraded" });
+  assert.equal(renamed.body.service.name, "Billing");
+  assert.equal(renamed.body.service.url, targetUrl);
+  assert.equal(renamed.body.service.status, "healthy");
 
-    assert.equal(response.status, 400);
-    assert.equal(response.body.error, "A service name is required");
-  }
-});
+  const unreachable = await admin("patch", url).send({ url: "http://127.0.0.1:1/" });
+  assert.equal(unreachable.body.service.status, "down");
+  assert.equal(unreachable.body.service.detail, "Could not connect");
 
-test("POST /api/services rejects an unknown environment and a long name", async () => {
-  for (const body of [{ name: "Billing", environment: "moon" }, { name: "x".repeat(61) }]) {
-    const response = await request(app).post("/api/services").send(body);
-    assert.equal(response.status, 400);
-  }
-});
-
-test("PATCH and DELETE /api/services/:id update and remove a service", async () => {
-  const { body } = await request(app)
-    .post("/api/services")
-    .send({ name: "Temporary", environment: "development" });
-  const url = `/api/services/${body.service.id}`;
-
-  const invalid = await request(app).patch(url).send({ status: "sleepy" });
-  assert.equal(invalid.status, 400);
-
-  const updated = await request(app).patch(url).send({ status: "down" });
-  assert.equal(updated.status, 200);
-  assert.equal(updated.body.service.status, "down");
-
-  assert.equal((await request(app).delete(url)).status, 204);
-  assert.equal((await request(app).delete(url)).status, 404);
-  assert.equal((await request(app).patch(url).send({ status: "down" })).status, 404);
+  assert.equal((await admin("delete", url)).status, 204);
+  assert.equal((await admin("delete", url)).status, 404);
+  assert.equal((await admin("patch", url).send({ name: "x" })).status, 404);
 });
 
 test("GET /api/status reports the release and ignores its own polling", async () => {

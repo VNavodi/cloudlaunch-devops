@@ -4,7 +4,7 @@
 #   compose-release.sh deploy TAG      deploy TAG; restore the current release on failure
 #   compose-release.sh rollback [TAG]  return to TAG, or to the previous release
 #
-# State in $STATE_DIR: current_tag, previous_tag, releases/TAG/docker-compose.yml
+# State in $STATE_DIR: current_tag, previous_tag, admin_token, releases/TAG/docker-compose.yml
 set -euo pipefail
 
 ACTION="${1:?Usage: compose-release.sh deploy|rollback [TAG]}"
@@ -73,6 +73,13 @@ exec 9>"$LOCK_FILE"
 flock -n 9 || die 'Another CloudLaunch operation is in progress.'
 
 CURRENT=$(read_state current_tag)
+
+# The dashboard's admin password: created once, and never leaves this host.
+if [[ ! -s "$STATE_DIR/admin_token" ]]; then
+  (umask 077; head -c 24 /dev/urandom | base64 | tr '+/' '-_' > "$STATE_DIR/admin_token")
+fi
+ADMIN_TOKEN=$(read_state admin_token)
+export ADMIN_TOKEN
 
 case "$ACTION" in
   deploy)

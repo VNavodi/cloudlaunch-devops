@@ -12,6 +12,10 @@ services:
       NODE_ENV: production
       PORT: 3000
       APP_VERSION: ${IMAGE_TAG:?IMAGE_TAG is required}
+      # Created on EC2 by compose-release.sh. Without it, editing is refused.
+      ADMIN_TOKEN: ${ADMIN_TOKEN:-}
+    volumes:
+      - data:/data
     expose:
       - "3000"
     healthcheck:
@@ -45,3 +49,7 @@ services:
       timeout: 5s
       retries: 5
       start_period: 10s
+
+# Keeps the service list between deployments.
+volumes:
+  data:

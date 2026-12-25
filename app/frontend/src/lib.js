@@ -12,14 +12,19 @@ export const canDeploy = (run, version) =>
   run.conclusion === "success" && run.run_number >= FIRST_DEPLOYABLE_RUN && run.head_sha !== version;
 
 const POLL_MS = 5000;
+const SERVICES_POLL_MS = 15000;
 const MAX_SAMPLES = 48;
+export const STATUS_TONE = { healthy: "green", degraded: "amber", down: "red", pending: "grey" };
 
-export async function api(path, { method = "GET", body } = {}) {
+export async function api(path, { method = "GET", body, token } = {}) {
   let response;
   try {
     response = await fetch(path, {
       method,
-      headers: body ? { "Content-Type": "application/json" } : undefined,
+      headers: {
+        ...(body && { "Content-Type": "application/json" }),
+        ...(token && { Authorization: `Bearer ${token}` })
+      },
       body: body ? JSON.stringify(body) : undefined,
       signal: AbortSignal.timeout(8000)
     });
@@ -79,8 +84,29 @@ export function useServices() {
     }
   }, []);
 
-  useEffect(() => { load(); }, [load]);
+  useEffect(() => {
+    load();
+    const timer = setInterval(() => { if (!document.hidden) load(); }, SERVICES_POLL_MS);
+    return () => clearInterval(timer);
+  }, [load]);
   return { services, error, load };
+}
+
+// The password is kept for this browser tab only.
+export function useAdmin() {
+  const [token, setToken] = useState(() => sessionStorage.getItem("admin") || "");
+  return {
+    token,
+    async signIn(password) {
+      await api("/api/admin", { token: password });
+      sessionStorage.setItem("admin", password);
+      setToken(password);
+    },
+    signOut() {
+      sessionStorage.removeItem("admin");
+      setToken("");
+    }
+  };
 }
 
 // Public GitHub API, called from the visitor's browser: 60 requests an hour.
