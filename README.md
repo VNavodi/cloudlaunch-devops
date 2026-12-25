@@ -1,110 +1,99 @@
 # CloudLaunch — Automated DevOps CI/CD Pipeline
 
-CloudLaunch is a hands-on DevOps project demonstrating a containerized Node.js application, automated CI validation, infrastructure-as-code checks, container security scanning, and controlled deployment and rollback workflows.
+CloudLaunch is a hands-on DevOps project: a small React and Express application with an automated path from a Git commit to containers running on AWS EC2, including health checks and automatic rollback.
+
+## Architecture
+
+```mermaid
+flowchart LR
+    Dev[Git push to main] --> GHA[GitHub Actions<br/>test, build, smoke test]
+    GHA -->|images tagged with commit SHA| ECR[(Amazon ECR)]
+    GHA -->|trigger with SHA| Jenkins
+    Jenkins -->|SSM command| EC2
+    ECR -->|pull| EC2
+    subgraph EC2[EC2 instance, Docker Compose]
+        Nginx[Frontend<br/>nginx :80] -->|/api, /health| API[Backend<br/>Express :3000]
+    end
+    User[Browser] --> Nginx
+```
+
+If a new release fails its health check, EC2 restores the release that was running before.
 
 ## Technology stack
 
 - **Application:** React, Vite, Node.js, Express
-- **Containerization:** Docker (multi-stage production build)
+- **Containers:** Docker multi-stage builds, Docker Compose
 - **Continuous integration:** GitHub Actions
-- **Continuous delivery:** Jenkins (manually authorized workflows)
-- **Infrastructure:** AWS EC2, ECR, Systems Manager (SSM), Terraform
-- **Security:** Trivy vulnerability scanning
+- **Continuous delivery:** Jenkins
+- **Infrastructure:** Terraform; AWS VPC, EC2, ECR, IAM and Systems Manager (SSM)
 
-## Run the full-stack application locally
+## Repository layout
 
-The backend lives in `app/backend/` and the React dashboard lives in `app/frontend/`.
+| Path | Contents |
+|---|---|
+| `app/backend/` | Express API |
+| `app/frontend/` | React dashboard and nginx configuration |
+| `app/docker-compose.yml` | Local stack, built from source |
+| `app/docker-compose.prod.yml` | Production stack, using images from ECR |
+| `terraform/` | AWS infrastructure |
+| `scripts/` | Deployment and rollback scripts |
+| `tests/` | Deployment script tests, using mocked commands |
+| `jenkins/Dockerfile` | Jenkins image with the AWS CLI and Docker CLI |
 
-```bash
-# Terminal 1 — API
-cd app
-npm install
-npm start
+## Run locally
 
-# Terminal 2 — React dashboard
-cd app/frontend
-npm install
-npm run dev
-```
-
-Open `http://localhost:5173` to use the dashboard. Vite proxies `/api` requests to
-the Express server at `http://localhost:3000`. The API also exposes `GET /health`,
-`GET /api/services`, and `POST /api/services`.
-
-### Run with Docker Compose
+With Docker Compose:
 
 ```bash
 cd app
 docker compose up --build
 ```
 
-Open `http://localhost:5173`. Compose builds the frontend and backend images,
-connects them on a private network, and exposes only the frontend to the host.
+Open `http://localhost:5173`.
 
-## CI pipeline
+Without Docker:
 
-GitHub Actions validates the application, builds a production Docker image, runs Trivy container scanning, validates Terraform infrastructure, and runs deployment safety/recovery tests.
+```bash
+# Terminal 1: API on port 3000
+cd app
+npm ci
+npm start
 
-The Trivy security gate is configured to return a failing exit code when the scan detects **HIGH** or **CRITICAL** vulnerabilities.
-
-## 🔐 DevSecOps Security
-
-CloudLaunch integrates automated container vulnerability scanning into its GitHub Actions CI pipeline to help detect security risks before deployment.
-
-### Security controls implemented
-
-- **Multi-stage Docker build:** Installs dependencies in a build stage separately from the production runtime.
-- **Reduced attack surface:** Removes unnecessary npm tooling from the production Docker image.
-- **Non-root container:** Runs the Node.js application using the `node` user.
-- **Automated vulnerability scanning:** Uses Trivy to inspect operating-system packages and Node.js dependencies in the Docker image.
-- **Enforced security gate:** The Trivy step returns a failing status for detected HIGH or CRITICAL vulnerabilities.
-- **Runtime verification:** The hardened Docker image was successfully launched and checked locally.
-
-### Vulnerability remediation results
-
-| Security metric | Before | After |
-|---|---:|---:|
-| HIGH vulnerability findings | 4 | 0 |
-| CRITICAL vulnerability findings | 0 | 0 |
-| Production image npm tooling | Included | Removed |
-| Trivy CI behavior | Report only | Fails on HIGH/CRITICAL findings |
-
-**Verification:** GitHub Actions CloudLaunch CI Pipeline **#21** passed on commit `5c119a7` with the enforced vulnerability gate enabled.
-
-### Trivy GitHub Actions configuration
-
-```yaml
-- name: Scan Docker image with Trivy
-  uses: aquasecurity/trivy-action@v0.36.0
-  with:
-    image-ref: 'cloudlaunch:ci'
-    format: 'table'
-    severity: 'HIGH,CRITICAL'
-    vuln-type: 'os,library'
-    exit-code: '1'
+# Terminal 2: dashboard on port 5173
+cd app/frontend
+npm ci
+npm run dev
 ```
 
-A passing scan indicates no detected findings at the selected severities at scan time; it does **not** guarantee the absence of all security risks.
+The API exposes `GET /health`, `GET /api/services` and `POST /api/services`. Services are held in memory, so added services are lost when the backend restarts.
 
-**Relevant commits:**
-- `4167a61` — Harden Docker runtime with a multi-stage build
-- `5c119a7` — Enforce Trivy vulnerability gate in CI
+## Run the tests
 
-[View GitHub Actions runs](https://github.com/VNavodi/cloudlaunch-devops/actions)
+```bash
+(cd app && npm test)
+bash tests/test-compose-release.sh
+```
 
-## Deployment and rollback
+## Pipeline
 
-The repository includes gated Jenkins deployment and rollback workflows, immutable ECR image digest resolution, SSM-driven remote deployment, candidate health checks, and local rollback/recovery tests.
+1. **GitHub Actions** runs the API tests, builds both images, smoke tests the full stack, validates Terraform, and tests the deployment scripts.
+2. On `main`, it pushes both images to ECR, tagged with the commit SHA, and triggers Jenkins. This step is off until AWS is configured.
+3. **Jenkins** checks the images exist in ECR and starts the deployment through SSM.
+4. **EC2** pulls the images, starts them with Docker Compose, and checks the page and the API.
 
-**Production deployment is not automatic.** Jenkins defaults to no deployment, and real deployment or rollback requires explicit authorization. Local rollback scenarios have been tested; live AWS EC2 promotion/rollback remains to be verified.
+See [DEPLOYMENT.md](DEPLOYMENT.md) for setup, deployment and rollback.
 
-For prerequisites, operational safety, commands, and test details, read [DEPLOYMENT.md](DEPLOYMENT.md).
+## Security
+
+- Containers use multi-stage builds, and the backend runs as a non-root user.
+- Only port 80 is open. There is no SSH access; administration goes through SSM.
+- EC2 pulls images using its IAM role, with no stored AWS keys.
+- ECR tags are immutable, and images are scanned when pushed.
+- The EC2 disk is encrypted and IMDSv2 is required.
 
 ## Current limitations
 
-- Jenkins short-lived AWS authentication is not yet provisioned and validated.
-- Automated build and publication of immutable images to ECR is not complete.
-- Live EC2 promotion and rollback have not been verified end to end.
-- Monitoring, notifications, and broader DevSecOps controls are still pending.
-
-The Trivy HIGH/CRITICAL vulnerability gate is implemented; broader security work remains in progress.
+- The pipeline has not yet been run end to end on AWS.
+- The application is served over HTTP; HTTPS needs a domain name.
+- CloudWatch monitoring and failure alerts are not implemented.
+- A deployment replaces the running containers, so expect a short interruption.
