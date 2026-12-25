@@ -1,6 +1,6 @@
 import React, { useRef, useState } from "react";
 import { Badge, Icon, PageHead } from "../components/ui.jsx";
-import { STATUS_TONE, ago, api, title } from "../lib.js";
+import { AWS_REGION, INSTANCE_ID, STATUS_TONE, ago, api, title } from "../lib.js";
 
 const ENVIRONMENTS = ["production", "staging", "development"];
 const BLANK = { name: "", url: "", environment: "production" };
@@ -160,7 +160,7 @@ export default function Services({ inventory, admin }) {
         </form>
       </dialog>
 
-      <dialog ref={login} aria-labelledby="login-title">
+      <dialog ref={login} className="login" aria-labelledby="login-title">
         <form onSubmit={(event) => submit(event, login, () => admin.signIn(password))}>
           <h2 id="login-title">Sign in to edit</h2>
           <label htmlFor="password">Admin password</label>
@@ -172,6 +172,13 @@ export default function Services({ inventory, admin }) {
             <button className="button primary" disabled={busy}>Sign in</button>
           </div>
         </form>
+        <section className="help">
+          <h3>How to get the admin password</h3>
+          <p>You need access to the AWS account, and the AWS Session Manager plugin. Connect to the server:</p>
+          <pre><code>aws ssm start-session --target {INSTANCE_ID} --region {AWS_REGION}</code></pre>
+          <p>Then, on the server:</p>
+          <pre><code>sudo cat /opt/cloudlaunch/admin_token</code></pre>
+        </section>
       </dialog>
     </>
   );

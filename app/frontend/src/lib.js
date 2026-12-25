@@ -6,6 +6,10 @@ export const REPO_URL = `https://github.com/${REPO}`;
 // Where the Deploy button sends you. Override with VITE_JENKINS_URL at build time.
 export const JENKINS_URL = (import.meta.env.VITE_JENKINS_URL || "http://localhost:8081").replace(/\/$/, "");
 
+// Shown in the sign-in help. An instance ID is not a secret: connecting needs AWS credentials.
+export const INSTANCE_ID = import.meta.env.VITE_INSTANCE_ID || "i-093de3414cd01c098";
+export const AWS_REGION = "ap-southeast-2";
+
 // The first CI run that pushed images to ECR; earlier commits cannot be deployed.
 const FIRST_DEPLOYABLE_RUN = 37;
 export const canDeploy = (run, version) =>

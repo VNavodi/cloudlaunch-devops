@@ -164,6 +164,11 @@ dialog::backdrop { background: rgb(3 8 16 / 72%); }
 dialog h2 { font: 600 20px var(--display); margin-bottom: 18px; }
 dialog label { display: block; margin-bottom: 6px; color: var(--muted); font-size: 14px; }
 dialog input, dialog select { width: 100%; margin-bottom: 16px; background: var(--bg); }
+.login { width: min(520px, calc(100vw - 32px)); }
+.help { margin-top: 22px; padding-top: 18px; border-top: 1px solid var(--line); color: var(--muted); font-size: 14px; }
+.help h3 { margin: 0 0 6px; color: var(--text); font: 600 15px var(--display); }
+.help pre { margin: 8px 0 12px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--text); white-space: pre-wrap; overflow-wrap: anywhere; user-select: all; }
+.help pre:last-child { margin-bottom: 0; }
 .deploy { width: min(520px, calc(100vw - 32px)); }
 .deploy h2 { margin-bottom: 2px; }
 .deploy-name, .deploy .hint { color: var(--muted); }
