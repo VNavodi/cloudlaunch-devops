@@ -8,7 +8,7 @@ CloudLaunch is a hands-on DevOps project: a small React and Express application 
 flowchart LR
     Dev[Git push to main] --> GHA[GitHub Actions<br/>test, build, smoke test]
     GHA -->|images tagged with commit SHA| ECR[(Amazon ECR)]
-    GHA -->|trigger with SHA| Jenkins
+    Jenkins -->|checks main for new commits| GitHub[GitHub repository]
     Jenkins -->|SSM command| EC2
     ECR -->|pull| EC2
     subgraph EC2[EC2 instance, Docker Compose]
@@ -92,8 +92,8 @@ bash tests/test-compose-release.sh
 ## Pipeline
 
 1. **GitHub Actions** runs the API tests, builds both images, smoke tests the full stack, validates Terraform, and tests the deployment scripts.
-2. On `main`, it pushes both images to ECR, tagged with the commit SHA, and triggers Jenkins. This step is off until AWS is configured.
-3. **Jenkins** checks the images exist in ECR and starts the deployment through SSM.
+2. On `main`, it pushes both images to ECR, tagged with the commit SHA. This step is off until AWS is configured.
+3. **Jenkins** checks `main` every two minutes. For a new commit, it waits for the images to reach ECR and starts the deployment through SSM.
 4. **EC2** pulls the images, starts them with Docker Compose, and checks the page and the API.
 
 See [DEPLOYMENT.md](DEPLOYMENT.md) for setup, deployment and rollback.
@@ -108,7 +108,7 @@ See [DEPLOYMENT.md](DEPLOYMENT.md) for setup, deployment and rollback.
 
 ## Current limitations
 
-- Jenkins deployments are started by hand; the automatic trigger from GitHub is not connected yet.
+- Automatic deployment only happens while Jenkins is running; it catches up with the latest commit when it starts again.
 - Rollback has been tested locally, but not yet on AWS.
 - The application is served over HTTP; HTTPS needs a domain name.
 - The API has no login, so anyone who can open the site can edit the demo inventory.

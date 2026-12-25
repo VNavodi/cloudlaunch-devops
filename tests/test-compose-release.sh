@@ -27,7 +27,15 @@ echo "aws $*" >> "$MOCK_LOG"
 case "$*" in
   *get-login-password*) echo token ;;
   *get-caller-identity*) echo "${MOCK_ACCOUNT:-123456789012}" ;;
-  *describe-images*) printf 'sha256:%064d\n' 0 ;;
+  *describe-images*)
+    # The misses file holds how many lookups fail before the image appears.
+    misses=$(cat "$MOCK_LOG.misses" 2>/dev/null || echo 0)
+    if ((misses > 0)); then
+      echo $((misses - 1)) > "$MOCK_LOG.misses"
+      echo "${MOCK_ECR_ERROR:-ImageNotFoundException}" >&2
+      exit 1
+    fi
+    printf 'sha256:%064d\n' 0 ;;
   *send-command*)
     # Run the payload the way SSM would, to test the whole path.
     while [[ "$1" != --parameters ]]; do shift; done
@@ -65,6 +73,18 @@ echo 'PASS: Dry runs do not contact EC2'
 ! MOCK_ACCOUNT=999999999999 deploy v1 || fail 'wrong AWS account accepted'
 ! grep -q send-command "$MOCK_LOG" || fail 'rejected deployment contacted EC2'
 echo 'PASS: Invalid tag and wrong AWS account rejected'
+
+echo 2 > "$MOCK_LOG.misses"
+! deploy v1 || fail 'missing image accepted without waiting'
+echo 5 > "$MOCK_LOG.misses"
+! MOCK_ECR_ERROR=AccessDenied IMAGE_WAIT_SECONDS=30 IMAGE_POLL_DELAY=0 deploy v1 || fail 'ECR error ignored'
+[[ "$(cat "$MOCK_LOG.misses")" == 4 ]] || fail 'ECR error was retried'
+! grep -q send-command "$MOCK_LOG" || fail 'deployment without images contacted EC2'
+echo 2 > "$MOCK_LOG.misses"
+IMAGE_WAIT_SECONDS=30 IMAGE_POLL_DELAY=0 bash "$ROOT/scripts/deploy-compose.sh" v1 > "$WORK/output" 2>&1 ||
+  fail 'should wait for images'
+grep -q 'Waiting for cloudlaunch-backend:v1' "$WORK/output" || fail 'wait not reported'
+echo 'PASS: Waits for images only when asked, and stops on other ECR errors'
 
 ! rollback || fail 'rollback with nothing deployed should fail'
 echo 'PASS: Rollback refused when nothing is deployed'

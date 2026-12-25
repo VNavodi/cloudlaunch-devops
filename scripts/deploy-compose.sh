@@ -2,7 +2,8 @@
 # Deploys frontend and backend images that are already in ECR to EC2.
 # Preflight only unless DEPLOY_ENABLED=true.
 #
-# Required: AWS_ACCOUNT_ID, and INSTANCE_ID when deploying. Optional: AWS_REGION
+# Required: AWS_ACCOUNT_ID, and INSTANCE_ID when deploying. Optional: AWS_REGION,
+# and IMAGE_WAIT_SECONDS to wait for images that CI is still building (default 0)
 set -euo pipefail
 
 TAG="${1:?Usage: scripts/deploy-compose.sh IMAGE_TAG}"
@@ -20,11 +21,25 @@ ECR_REGISTRY="$ECR_REGISTRY" IMAGE_TAG="$TAG" \
   docker compose -f "$COMPOSE_FILE" config --quiet
 echo 'Compose configuration is valid.'
 
+# Prints the digest. Retries only while the image is missing, until the deadline.
+IMAGE_DEADLINE=$((SECONDS + ${IMAGE_WAIT_SECONDS:-0}))
+image_digest() {
+  local output
+  until output=$(aws ecr describe-images --repository-name "$1" \
+      --image-ids "imageTag=$TAG" --region "$REGION" \
+      --query 'imageDetails[0].imageDigest' --output text 2>&1); do
+    if [[ "$output" != *ImageNotFoundException* ]] || ((SECONDS >= IMAGE_DEADLINE)); then
+      echo "$output" >&2
+      return 1
+    fi
+    echo "Waiting for $1:$TAG in ECR..." >&2
+    sleep "${IMAGE_POLL_DELAY:-15}"
+  done
+  echo "$output"
+}
+
 for REPO in cloudlaunch-backend cloudlaunch-frontend; do
-  DIGEST=$(aws ecr describe-images --repository-name "$REPO" \
-    --image-ids "imageTag=$TAG" --region "$REGION" \
-    --query 'imageDetails[0].imageDigest' --output text) ||
-    die "Image not found in ECR: $REPO:$TAG"
+  DIGEST=$(image_digest "$REPO") || die "Image not available in ECR: $REPO:$TAG"
   [[ "$DIGEST" =~ ^sha256:[a-f0-9]{64}$ ]] || die "Invalid digest for $REPO:$TAG"
   echo "Image verified: $REPO:$TAG ($DIGEST)"
 done

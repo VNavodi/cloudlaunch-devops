@@ -21,12 +21,9 @@ In **Settings → Secrets and variables → Actions**:
 | Type | Name | Value |
 |---|---|---|
 | Secret | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | IAM user that can push to the two ECR repositories |
-| Secret | `JENKINS_USER`, `JENKINS_API_TOKEN` | Jenkins user and its API token |
 | Variable | `AWS_DEPLOY_ENABLED` | `true` to push images to ECR |
-| Variable | `JENKINS_URL` | Jenkins address reachable from the internet. Leave unset to deploy manually. |
-| Variable | `JENKINS_JOB` | Optional; defaults to `CloudLaunch-Pipeline` |
 
-Use HTTPS for `JENKINS_URL`; over HTTP the API token is sent unencrypted.
+GitHub does not contact Jenkins, so Jenkins can stay on a private address.
 
 ## 3. Configure Jenkins
 
@@ -42,13 +39,13 @@ docker run -d --name cloudlaunch-jenkins-server -p 8081:8080 \
 4. Create two *Pipeline from SCM* jobs for the `main` branch:
    - `CloudLaunch-Pipeline`, script path `Jenkinsfile`
    - `CloudLaunch-Rollback-Pipeline`, script path `Jenkinsfile.rollback`
-5. Run each job once with its defaults. This changes nothing on AWS and makes Jenkins load the parameters.
+5. Run each job once with its defaults. This changes nothing on AWS and makes Jenkins load the parameters and start checking `main` for new commits.
 
 The Jenkins IAM user needs `sts:GetCallerIdentity`, `ecr:DescribeImages`, `ssm:SendCommand` and `ssm:GetCommandInvocation`.
 
 ## 4. Deploy
 
-Pushing to `main` deploys automatically once steps 1–3 are complete. To deploy by hand, run `CloudLaunch-Pipeline` with an `IMAGE_TAG` and `DEPLOY_TO_EC2` selected, or use the script:
+Pushing to `main` deploys automatically once steps 1–3 are complete. Jenkins checks for new commits every two minutes, then waits up to 15 minutes for the images. If CI fails, no images appear and the Jenkins build fails without touching EC2. To deploy by hand, run `CloudLaunch-Pipeline` with an `IMAGE_TAG` and `DEPLOY_TO_EC2` selected, or use the script:
 
 ```bash
 export AWS_ACCOUNT_ID=<account-id> INSTANCE_ID=<instance-id>
